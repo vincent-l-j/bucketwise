@@ -1,0 +1,42 @@
+# services.yaml — the command contract.
+#
+# This is the single place that says how to build, check, and run this project.
+# Agents read it instead of inferring commands from lockfiles and CI config, and
+# your pipeline can execute the same keys so the two cannot drift.
+#
+# Fill in what applies. Omit what doesn't — absent keys are skipped, not failed.
+# Every command must be runnable from the repository root, non-interactive, and
+# exit non-zero on failure.
+
+commands:
+  # One-time setup for a fresh checkout. Must be idempotent.
+  install: ""
+
+  # Static checks. Keep these fast; they run constantly.
+  # `lint` covers project-specific rules too — as standards graduate from
+  # best-practices/ into tooling, they land behind this key rather than a new one,
+  # so there is one command an agent must pass and nothing to forget to run.
+  lint: ""
+  format-check: ""
+  typecheck: ""
+
+  # Tests, split by cost so agents can pick the right feedback loop.
+  test: "" # unit tests; the tight loop, seconds not minutes
+  test-integration: "" # slower, may need `services` below to be up
+  test-one: "" # run a single test; use {pattern} as the placeholder
+
+  # Build a deployable or importable artifact.
+  build: ""
+
+# Long-running processes an agent may need to start to exercise the system.
+# Each needs a health check so an agent can tell "started" from "ready".
+services: []
+# - name: api
+#   start: ""
+#   port: 8080
+#   health: "curl -fsS http://localhost:8080/health"
+#   env: [DATABASE_URL]
+
+# Environment variables required to run the above. Names only — never values.
+# Document how to obtain each in AGENTS.md.
+requiredEnv: []

@@ -1,0 +1,23 @@
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Editor state
+.idea/
+*.swp
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Secrets — commit .env.example instead, with names but no values
+.env
+.env.*
+!.env.example
+
+# Local scratch space. Anything an agent needs to keep belongs in a tracked
+# artifact or in ~/.missions/<mission-id>/, not here.
+ignore/
+scratch/
+
+# Mission runtime state lives at ~/.missions/<mission-id>/, outside the repo,
+# so there is deliberately nothing to ignore for it here. See METHODOLOGY.md.
