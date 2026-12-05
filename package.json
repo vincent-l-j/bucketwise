@@ -1,0 +1,11 @@
+{
+  "name": "bucketwise",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "chart.js": "^4.4.0"
+  }
+}
