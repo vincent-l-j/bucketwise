@@ -87,6 +87,53 @@
 
   function round2(x) { return Math.round(x * 100) / 100; }
 
+  // Generate fromCat→toCat interest transfers, compounding daily on toCat's balance.
+  // Periods are cut at every toCat txn, the day before each rate change, and `until`.
+  function generateInterest(txns, rates, { toCat, fromCat = 'Savings', until }) {
+    const held = txns.filter(t => t.category === toCat).sort((a, b) => a.date.localeCompare(b.date));
+    if (!held.length) return { txns: [], periods: [] };
+    if (!rates.length) throw new Error('Rates file has no rows');
+
+    const untilDay = toDay(until);
+    const startDay = toDay(held[0].date);
+    const rateDays = rates.map(r => ({ day: toDay(r.date), rate: r.rate }));
+    const rateFor = day => {
+      let found = null;
+      for (const r of rateDays) if (r.day <= day) found = r;
+      if (!found) throw new Error(`No interest rate covers ${fromDay(day)}`);
+      return found.rate;
+    };
+
+    const byDay = new Map();
+    for (const t of held) {
+      const d = toDay(t.date);
+      byDay.set(d, (byDay.get(d) || 0) + t.amount);
+    }
+    const cuts = new Set([...byDay.keys(), untilDay]);
+    for (const r of rateDays) cuts.add(r.day - 1);
+    const sortedCuts = [...cuts].filter(d => d > startDay && d <= untilDay).sort((a, b) => a - b);
+
+    const out = [], periods = [];
+    let bal = byDay.get(startDay) || 0;
+    let t0 = startDay;
+    for (const c of sortedCuts) {
+      const days = c - t0;
+      const rate = rateFor(t0 + 1);
+      const interest = round2(bal * (Math.pow(1 + rate / 100 / 365, days) - 1));
+      if (interest !== 0) {
+        const date = fromDay(c);
+        const note = `${days} days at ${rate}% from ${fromDay(t0)}`;
+        const description = `Transfer: ${fromCat} to ${toCat} (interest)`;
+        out.push({ date, description, amount: interest, category: toCat, notes: note, generated: true });
+        out.push({ date, description, amount: -interest, category: fromCat, notes: note, generated: true });
+        periods.push({ from: fromDay(t0), to: date, days, rate, balance: round2(bal), interest });
+      }
+      bal = round2(bal + interest + (byDay.get(c) || 0));
+      t0 = c;
+    }
+    return { txns: out, periods };
+  }
+
   // Step series of each category's balance between start and end (inclusive).
   // Each point is {x: dayNumber, y: balance at end of that day}.
   function balancesOverTime(txns, { start, end, categories }) {
@@ -128,7 +175,7 @@
     return lines.join('\n') + '\n';
   }
 
-  const Ledger = { toDay, fromDay, parseAmount, parseRows, parseTxns, parseRates, balancesOverTime, toCsv };
+  const Ledger = { toDay, fromDay, parseAmount, parseRows, parseTxns, parseRates, generateInterest, balancesOverTime, toCsv };
   if (typeof module !== 'undefined' && module.exports) module.exports = Ledger;
   else root.Ledger = Ledger;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

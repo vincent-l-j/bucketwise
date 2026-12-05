@@ -33,3 +33,36 @@ test('balancesOverTime: opening balance, steps and end point', () => {
   assert.deepEqual(res.total.map(p => p.y), [100, 170, 170]);
   assert.deepEqual(res.summary[0], { category: 'A', start: 100, end: 150, change: 50 });
 });
+
+const rates = [
+  { date: '2020-01-01', rate: 5.39 },
+  { date: '2020-08-27', rate: 5.14 },
+];
+
+test('interest: single period matches sheet formula', () => {
+  const { txns, periods } = L.generateInterest([tx('2020-07-04', 840, 'Kids')], rates, { toCat: 'Kids', until: '2020-08-26' });
+  const expected = r2(840 * (Math.pow(1 + 0.0539 / 365, 53) - 1));
+  assert.equal(periods.length, 1);
+  assert.equal(periods[0].days, 53);
+  assert.deepEqual(txns.map(t => [t.date, t.category, t.amount]),
+    [['2020-08-26', 'Kids', expected], ['2020-08-26', 'Savings', -expected]]);
+});
+
+test('interest: splits at rate change and compounds posted interest', () => {
+  const { periods } = L.generateInterest([tx('2020-07-04', 840, 'Kids')], rates, { toCat: 'Kids', until: '2020-09-29' });
+  assert.deepEqual(periods.map(p => [p.from, p.to, p.rate]),
+    [['2020-07-04', '2020-08-26', 5.39], ['2020-08-26', '2020-09-29', 5.14]]);
+  assert.equal(periods[1].balance, r2(840 + periods[0].interest));
+});
+
+test('interest: same-day deposit is applied after that day\'s interest', () => {
+  const txns = [tx('2020-07-04', 840, 'Kids'), tx('2020-07-31', 100, 'Kids')];
+  const { periods } = L.generateInterest(txns, rates, { toCat: 'Kids', until: '2020-08-09' });
+  assert.equal(periods[0].to, '2020-07-31');
+  assert.equal(periods[0].balance, 840);
+  assert.equal(periods[1].balance, r2(940 + periods[0].interest));
+});
+
+test('interest: errors when no rate covers the start', () => {
+  assert.throws(() => L.generateInterest([tx('2018-12-31', 1, 'Kids')], rates, { toCat: 'Kids', until: '2019-01-31' }), /No interest rate/);
+});
