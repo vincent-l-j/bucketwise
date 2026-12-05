@@ -132,6 +132,10 @@
     $('status').textContent = `${state.start} → ${state.end} · ${cats.length} of ${allCats.length} categories`;
     renderChart(cats, res);
     renderSummary(res.summary);
+    // Whole-account balance at the end date, regardless of which categories are ticked.
+    const allTotal = list.reduce((a, t) => (t.date <= state.end ? a + t.amount : a), 0);
+    $('all-total-label').textContent = `All categories at ${state.end}`;
+    $('all-total').textContent = fmt(allTotal);
   }
 
   function renderChart(cats, res) {
@@ -210,7 +214,7 @@
     }
     const sum = k => summary.reduce((a, s) => a + s[k], 0);
     const foot = document.createElement('tfoot');
-    const tr = row('td', ['Total', fmt(sum('start')), fmt(sum('end'))]);
+    const tr = row('td', [summary.length < allCats.length ? 'Total (ticked)' : 'Total', fmt(sum('start')), fmt(sum('end'))]);
     tr.append(cell('td', fmt(sum('change')), signCls(sum('change'))));
     foot.append(tr);
     t.replaceChildren(head, body, foot);
