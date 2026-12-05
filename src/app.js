@@ -1,0 +1,281 @@
+// UI wiring: file loading, controls, chart and tables. Logic lives in ledger.js.
+(function () {
+  'use strict';
+  const L = window.Ledger;
+  const $ = id => document.getElementById(id);
+  const KEY = 'bucketwise.v1';
+
+  const PALETTE = {
+    light: ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'],
+    dark: ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'],
+  };
+  const dark = window.matchMedia('(prefers-color-scheme: dark)');
+
+  const money = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
+  const fmt = v => money.format(v);
+
+  const state = load();
+  let txns = [], rates = [], allCats = [], chart = null, lastInterest = [];
+
+  function load() {
+    try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { showError(`Could not save to localStorage: ${e.message}`); }
+  }
+  function showError(msg) { $('error').textContent = msg || ''; }
+
+  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+  // Colour follows the category (fixed order by first appearance count), never its rank in the selection.
+  function styleFor(cat) {
+    const i = allCats.indexOf(cat);
+    const hues = dark.matches ? PALETTE.dark : PALETTE.light;
+    return { color: hues[i % hues.length], dash: i >= hues.length ? [6, 4] : [] };
+  }
+
+  function ingestTxns(text, name) {
+    txns = L.parseTxns(text);
+    const counts = {};
+    for (const t of txns) counts[t.category] = (counts[t.category] || 0) + 1;
+    allCats = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
+    state.txnsText = text; state.txnsName = name;
+    $('name-txns').textContent = `Loaded: ${name} (${txns.length} rows)`;
+    if (!state.fromCat) state.fromCat = allCats.includes('Savings') ? 'Savings' : '';
+    const dates = txns.map(t => t.date).sort();
+    if (!state.start) state.start = dates[0];
+    if (!state.end) state.end = today();
+  }
+
+  function ingestRates(text, name) {
+    rates = L.parseRates(text);
+    state.ratesText = text; state.ratesName = name;
+    $('name-rates').textContent = `Loaded: ${name} (${rates.length} rates)`;
+  }
+
+  function today() { return new Date().toLocaleDateString('en-CA'); }
+
+  function readFile(file, ingest) {
+    file.text().then(text => {
+      try { showError(); ingest(text, file.name); save(); renderControls(); render(); }
+      catch (e) { showError(`${file.name}: ${e.message}`); }
+    });
+  }
+
+  function wireFile(inputId, dropId, ingest) {
+    $(inputId).addEventListener('change', e => e.target.files[0] && readFile(e.target.files[0], ingest));
+    const drop = $(dropId);
+    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', e => {
+      e.preventDefault(); drop.classList.remove('over');
+      if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0], ingest);
+    });
+  }
+
+  function hidden() { return new Set(state.hiddenCats || []); }
+
+  function renderControls() {
+    $('start').value = state.start || '';
+    $('end').value = state.end || '';
+    $('show-total').checked = !!state.showTotal;
+    $('interest-on').checked = !!state.interestOn;
+    $('to-cat').value = state.toCat || '';
+    $('from-cat').value = state.fromCat || '';
+    const h = hidden();
+    $('cats').replaceChildren(...allCats.map(cat => {
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox'; box.checked = !h.has(cat);
+      box.addEventListener('change', () => {
+        const s = hidden();
+        box.checked ? s.delete(cat) : s.add(cat);
+        state.hiddenCats = [...s]; save(); render();
+      });
+      const sw = document.createElement('span');
+      sw.className = 'swatch';
+      const st = styleFor(cat);
+      sw.style.background = st.dash.length ? `repeating-linear-gradient(90deg, ${st.color} 0 3px, transparent 3px 5px)` : st.color;
+      label.append(box, sw, document.createTextNode(cat));
+      return label;
+    }));
+  }
+
+  // Transactions actually charted: input rows, plus generated interest when enabled.
+  function effectiveTxns() {
+    lastInterest = [];
+    $('interest-panel').hidden = !state.interestOn;
+    if (!state.interestOn) return { list: txns };
+    if (!rates.length) throw new Error('Interest is on but no rate changes CSV is loaded.');
+    // Hand-entered interest rows would double count against the generated ones.
+    const base = txns.filter(t => !/\(interest\)/i.test(t.description));
+    const { txns: gen, periods } = L.generateInterest(base, rates, {
+      toCat: state.toCat, fromCat: state.fromCat, until: state.end,
+    });
+    lastInterest = gen;
+    renderInterest(periods, txns.length - base.length);
+    return { list: base.concat(gen) };
+  }
+
+  function render() {
+    if (!txns.length) return;
+    let list;
+    try {
+      showError();
+      if (!state.start || !state.end || state.start > state.end) throw new Error('Start date must be on or before end date.');
+      ({ list } = effectiveTxns());
+    } catch (e) { showError(e.message); return; }
+
+    const h = hidden();
+    const cats = allCats.filter(c => !h.has(c));
+    const res = L.balancesOverTime(list, { start: state.start, end: state.end, categories: cats });
+    $('status').textContent = `${state.start} → ${state.end} · ${cats.length} of ${allCats.length} categories`;
+    renderChart(cats, res);
+    renderSummary(res.summary);
+  }
+
+  function renderChart(cats, res) {
+    const text = cssVar('--muted'), grid = cssVar('--border'), ink = cssVar('--text');
+    const datasets = cats.map(cat => {
+      const st = styleFor(cat);
+      return {
+        label: cat, data: res.series[cat], borderColor: st.color, backgroundColor: st.color, borderDash: st.dash,
+        borderWidth: 2, stepped: 'before', pointRadius: 0, pointHoverRadius: 5, pointHitRadius: 8,
+      };
+    });
+    if (state.showTotal) {
+      datasets.push({
+        label: 'Total', data: res.total, borderColor: ink, backgroundColor: ink, borderWidth: 2.5,
+        stepped: 'before', pointRadius: 0, pointHoverRadius: 5,
+      });
+    }
+    if (chart) chart.destroy();
+    chart = new Chart($('chart'), {
+      type: 'line',
+      data: { datasets },
+      options: {
+        animation: false, maintainAspectRatio: false, parsing: false, normalized: true,
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          x: {
+            type: 'linear', min: L.toDay(state.start), max: L.toDay(state.end),
+            ticks: { color: text, maxTicksLimit: 10, callback: v => L.fromDay(Math.round(v)) },
+            grid: { color: grid, drawTicks: false },
+          },
+          y: { ticks: { color: text, callback: v => fmt(v).replace(/\.00$/, '') }, grid: { color: grid } },
+        },
+        plugins: {
+          legend: { position: 'bottom', labels: { color: ink, boxWidth: 14, boxHeight: 2, usePointStyle: false } },
+          tooltip: {
+            itemSort: (a, b) => b.parsed.y - a.parsed.y,
+            callbacks: {
+              title: items => items.length ? L.fromDay(Math.round(items[0].parsed.x)) : '',
+              label: item => `${item.dataset.label}: ${fmt(item.parsed.y)}`,
+            },
+          },
+        },
+      },
+      plugins: [crosshair],
+    });
+  }
+
+  const crosshair = {
+    id: 'crosshair',
+    afterDatasetsDraw(c) {
+      const active = c.tooltip && c.tooltip.getActiveElements();
+      if (!active || !active.length) return;
+      const x = active[0].element.x, { top, bottom } = c.chartArea, ctx = c.ctx;
+      ctx.save(); ctx.strokeStyle = cssVar('--muted'); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke(); ctx.restore();
+    },
+  };
+
+  function cell(tag, text, cls) {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    if (cls) el.className = cls;
+    return el;
+  }
+  const signCls = v => (v > 0 ? 'pos' : v < 0 ? 'neg' : 'muted');
+
+  function renderSummary(summary) {
+    const t = $('summary');
+    const head = document.createElement('thead');
+    head.append(row('th', ['Category', `At ${state.start}`, `At ${state.end}`, 'Change']));
+    const body = document.createElement('tbody');
+    for (const s of summary) {
+      const tr = row('td', [s.category, fmt(s.start), fmt(s.end)]);
+      tr.append(cell('td', fmt(s.change), signCls(s.change)));
+      body.append(tr);
+    }
+    const sum = k => summary.reduce((a, s) => a + s[k], 0);
+    const foot = document.createElement('tfoot');
+    const tr = row('td', ['Total', fmt(sum('start')), fmt(sum('end'))]);
+    tr.append(cell('td', fmt(sum('change')), signCls(sum('change'))));
+    foot.append(tr);
+    t.replaceChildren(head, body, foot);
+  }
+
+  function row(tag, values) {
+    const tr = document.createElement('tr');
+    for (const v of values) tr.append(cell(tag, v));
+    return tr;
+  }
+
+  function renderInterest(periods, ignored) {
+    const t = $('interest');
+    const head = document.createElement('thead');
+    head.append(row('th', ['Posted', 'From', 'Days', 'Rate', 'Balance', 'Interest']));
+    const body = document.createElement('tbody');
+    for (const p of periods) body.append(row('td', [p.to, p.from, String(p.days), `${p.rate}%`, fmt(p.balance), fmt(p.interest)]));
+    const foot = document.createElement('tfoot');
+    const total = periods.reduce((a, p) => a + p.interest, 0);
+    foot.append(row('td', ['Total', '', '', '', '', fmt(total)]));
+    if (ignored) {
+      const tr = document.createElement('tr');
+      const td = cell('td', `${ignored} "(interest)" rows in the transactions file were ignored in favour of these.`, 'muted');
+      td.colSpan = 6; td.style.textAlign = 'left'; td.style.fontWeight = 'normal';
+      tr.append(td); foot.append(tr);
+    }
+    t.replaceChildren(head, body, foot);
+  }
+
+  function setRange(start, end) { state.start = start; state.end = end; save(); renderControls(); render(); }
+
+  // --- wiring ---
+  wireFile('file-txns', 'drop-txns', ingestTxns);
+  wireFile('file-rates', 'drop-rates', ingestRates);
+
+  for (const id of ['start', 'end']) {
+    $(id).addEventListener('change', e => { state[id] = e.target.value; save(); render(); });
+  }
+  $('range-all').addEventListener('click', () => txns.length && setRange(txns.map(t => t.date).sort()[0], today()));
+  $('range-12m').addEventListener('click', () => {
+    const d = new Date(); d.setFullYear(d.getFullYear() - 1);
+    setRange(d.toLocaleDateString('en-CA'), today());
+  });
+  $('range-ytd').addEventListener('click', () => setRange(`${new Date().getFullYear()}-01-01`, today()));
+  $('cats-all').addEventListener('click', () => { state.hiddenCats = []; save(); renderControls(); render(); });
+  $('cats-none').addEventListener('click', () => { state.hiddenCats = [...allCats]; save(); renderControls(); render(); });
+  $('show-total').addEventListener('change', e => { state.showTotal = e.target.checked; save(); render(); });
+  $('interest-on').addEventListener('change', e => { state.interestOn = e.target.checked; save(); render(); });
+  for (const [id, key] of [['to-cat', 'toCat'], ['from-cat', 'fromCat']]) {
+    $(id).addEventListener('change', e => { state[key] = e.target.value.trim(); save(); render(); });
+  }
+  $('download-interest').addEventListener('click', () => {
+    const blob = new Blob([L.toCsv(lastInterest)], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `interest-to-${state.end}.csv`; a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  $('clear').addEventListener('click', () => { localStorage.removeItem(KEY); location.reload(); });
+  dark.addEventListener('change', () => { renderControls(); render(); });
+
+  // Restore last session.
+  try {
+    if (state.txnsText) ingestTxns(state.txnsText, state.txnsName);
+    if (state.ratesText) ingestRates(state.ratesText, state.ratesName);
+  } catch (e) { showError(e.message); }
+  renderControls();
+  render();
+})();

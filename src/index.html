@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bucketwise — category balances</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #fff; --text: #1d1d1f; --muted: #6b6b70; --border: #e2e2e0; --accent: #2a6fdb;
+    --pos: #1a7f4b; --neg: #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161618; --panel: #1f1f22; --text: #ececee; --muted: #9a9aa0; --border: #333338; --accent: #6ea2ff;
+      --pos: #4cc38a; --neg: #ff6b5e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 16px 24px; border-bottom: 1px solid var(--border); display: flex; align-items: baseline; gap: 16px; }
+  header h1 { margin: 0; font-size: 18px; }
+  header .status { color: var(--muted); }
+  main { display: grid; grid-template-columns: 300px 1fr; gap: 16px; padding: 16px 24px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+  .panel + .panel { margin-top: 16px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  label { display: block; margin: 6px 0; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+  input[type=date], input[type=text] { width: 100%; padding: 5px 6px; border: 1px solid var(--border); border-radius: 5px;
+    background: var(--bg); color: var(--text); font: inherit; }
+  button { font: inherit; padding: 4px 10px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg);
+    color: var(--text); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  .drop { border: 1.5px dashed var(--border); border-radius: 6px; padding: 10px; margin-bottom: 8px; }
+  .drop.over { border-color: var(--accent); }
+  .drop small { color: var(--muted); display: block; }
+  .cats { max-height: 320px; overflow: auto; margin-top: 6px; }
+  .cats label { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .error { color: var(--neg); white-space: pre-wrap; }
+  .chart-wrap { position: relative; height: 460px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; }
+  tfoot td { font-weight: 600; }
+  .pos { color: var(--pos); } .neg { color: var(--neg); }
+  .muted { color: var(--muted); }
+  .tables { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  @media (max-width: 1200px) { .tables { grid-template-columns: 1fr; } }
+  .tables .panel + .panel { margin-top: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Bucketwise</h1>
+  <span class="status" id="status">Load a transactions CSV to begin.</span>
+</header>
+<main>
+  <aside>
+    <section class="panel">
+      <h2>Data</h2>
+      <div class="drop" id="drop-txns">
+        <label>Transactions CSV <input type="file" id="file-txns" accept=".csv,text/csv"></label>
+        <small>date, description, amount, category, notes</small>
+        <small id="name-txns"></small>
+      </div>
+      <div class="drop" id="drop-rates">
+        <label>Rate changes CSV <input type="file" id="file-rates" accept=".csv,text/csv"></label>
+        <small>date, rate_percent (date = first day the rate applies)</small>
+        <small id="name-rates"></small>
+      </div>
+      <button id="clear">Forget saved files</button>
+      <div class="error" id="error"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Range</h2>
+      <div class="row">
+        <label>Start <input type="date" id="start"></label>
+        <label>End <input type="date" id="end"></label>
+      </div>
+      <div class="row">
+        <button id="range-all">All</button>
+        <button id="range-12m">12 months</button>
+        <button id="range-ytd">This year</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Categories</h2>
+      <div class="row">
+        <button id="cats-all">All</button>
+        <button id="cats-none">None</button>
+      </div>
+      <label><input type="checkbox" id="show-total"> Show total</label>
+      <div class="cats" id="cats"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Interest</h2>
+      <label><input type="checkbox" id="interest-on"> Generate interest from rate file</label>
+      <div class="row">
+        <label>To category <input type="text" id="to-cat"></label>
+        <label>From category <input type="text" id="from-cat"></label>
+      </div>
+      <small class="muted">Daily compounding on the To category's balance, posted at each deposit, the day before each rate change, and the end date.</small>
+    </section>
+  </aside>
+
+  <section>
+    <div class="panel">
+      <div class="chart-wrap"><canvas id="chart"></canvas></div>
+    </div>
+    <div class="tables">
+      <div class="panel">
+        <h2>Balances</h2>
+        <table id="summary"></table>
+      </div>
+      <div class="panel" id="interest-panel" hidden>
+        <div class="row" style="margin-bottom:8px">
+          <h2 style="margin:0">Generated interest</h2>
+          <button id="download-interest" style="flex:none">Download CSV</button>
+        </div>
+        <table id="interest"></table>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="chart.js"></script>
+<script src="ledger.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
