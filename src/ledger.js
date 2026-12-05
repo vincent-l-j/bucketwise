@@ -89,12 +89,14 @@
 
   // Generate fromCat→toCat interest transfers, compounding daily on toCat's balance.
   // Periods are cut at every toCat txn, the day before each rate change, and `until`.
+  // Also returns toCat's statement (deposits and interest in order, with running balance) and totals.
   function generateInterest(txns, rates, { toCat, fromCat = 'Savings', until }) {
-    const held = txns.filter(t => t.category === toCat).sort((a, b) => a.date.localeCompare(b.date));
-    if (!held.length) return { txns: [], periods: [] };
+    const untilDay = toDay(until);
+    const held = txns.filter(t => t.category === toCat && toDay(t.date) <= untilDay)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (!held.length) return { txns: [], statement: [], totals: { deposits: 0, interest: 0, balance: 0 } };
     if (!rates.length) throw new Error('Rates file has no rows');
 
-    const untilDay = toDay(until);
     const startDay = toDay(held[0].date);
     const rateDays = rates.map(r => ({ day: toDay(r.date), rate: r.rate }));
     const rateFor = day => {
@@ -104,17 +106,27 @@
       return found.rate;
     };
 
-    const byDay = new Map();
+    const byDay = new Map(); // day -> toCat txns on that day
     for (const t of held) {
       const d = toDay(t.date);
-      byDay.set(d, (byDay.get(d) || 0) + t.amount);
+      if (!byDay.has(d)) byDay.set(d, []);
+      byDay.get(d).push(t);
     }
     const cuts = new Set([...byDay.keys(), untilDay]);
     for (const r of rateDays) cuts.add(r.day - 1);
     const sortedCuts = [...cuts].filter(d => d > startDay && d <= untilDay).sort((a, b) => a - b);
 
-    const out = [], periods = [];
-    let bal = byDay.get(startDay) || 0;
+    const out = [], statement = [];
+    const totals = { deposits: 0, interest: 0, balance: 0 };
+    let bal = 0;
+    const deposit = day => {
+      for (const t of byDay.get(day) || []) {
+        bal = round2(bal + t.amount);
+        totals.deposits = round2(totals.deposits + t.amount);
+        statement.push({ date: t.date, kind: 'deposit', description: t.description, deposit: t.amount, balance: bal });
+      }
+    };
+    deposit(startDay);
     let t0 = startDay;
     for (const c of sortedCuts) {
       const days = c - t0;
@@ -126,12 +138,19 @@
         const description = `Transfer: ${fromCat} to ${toCat} (interest)`;
         out.push({ date, description, amount: interest, category: toCat, notes: note, generated: true });
         out.push({ date, description, amount: -interest, category: fromCat, notes: note, generated: true });
-        periods.push({ from: fromDay(t0), to: date, days, rate, balance: round2(bal), interest });
+        const accruedOn = bal;
+        bal = round2(bal + interest);
+        totals.interest = round2(totals.interest + interest);
+        statement.push({
+          date, kind: 'interest', description: `${days} days at ${rate}% on $${accruedOn.toFixed(2)}`,
+          from: fromDay(t0), days, rate, accruedOn, interest, balance: bal,
+        });
       }
-      bal = round2(bal + interest + (byDay.get(c) || 0));
+      deposit(c);
       t0 = c;
     }
-    return { txns: out, periods };
+    totals.balance = bal;
+    return { txns: out, statement, totals };
   }
 
   // Step series of each category's balance between start and end (inclusive).

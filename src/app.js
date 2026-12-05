@@ -109,11 +109,11 @@
     if (!rates.length) throw new Error('Interest is on but no rate changes CSV is loaded.');
     // Hand-entered interest rows would double count against the generated ones.
     const base = txns.filter(t => !/\(interest\)/i.test(t.description));
-    const { txns: gen, periods } = L.generateInterest(base, rates, {
+    const { txns: gen, statement, totals } = L.generateInterest(base, rates, {
       toCat: state.toCat, fromCat: state.fromCat, until: state.end,
     });
     lastInterest = gen;
-    renderInterest(periods, txns.length - base.length);
+    renderInterest(statement, totals, txns.length - base.length);
     return { list: base.concat(gen) };
   }
 
@@ -222,15 +222,30 @@
     return tr;
   }
 
-  function renderInterest(periods, ignored) {
+  // The To category's full statement up to the end date, so each interest posting can be checked by hand.
+  function renderInterest(statement, totals, ignored) {
+    $('stmt-title').textContent = `${state.toCat} statement to ${state.end}`;
+    $('stmt-deposits').textContent = fmt(totals.deposits);
+    $('stmt-interest').textContent = fmt(totals.interest);
+    $('stmt-balance').textContent = fmt(totals.balance);
+
     const t = $('interest');
     const head = document.createElement('thead');
-    head.append(row('th', ['Posted', 'From', 'Days', 'Rate', 'Balance', 'Interest']));
+    head.append(row('th', ['Date', 'Type', 'Detail', 'Deposit', 'Interest', 'Balance']));
     const body = document.createElement('tbody');
-    for (const p of periods) body.append(row('td', [p.to, p.from, String(p.days), `${p.rate}%`, fmt(p.balance), fmt(p.interest)]));
+    for (const r of statement) {
+      const isInterest = r.kind === 'interest';
+      const tr = row('td', [r.date]);
+      tr.append(cell('td', isInterest ? 'Interest' : 'Deposit', isInterest ? 'muted' : ''));
+      tr.append(cell('td', r.description || '', isInterest ? 'muted' : ''));
+      tr.append(cell('td', isInterest ? '' : fmt(r.deposit)));
+      tr.append(cell('td', isInterest ? fmt(r.interest) : ''));
+      tr.append(cell('td', fmt(r.balance)));
+      if (isInterest) tr.className = 'interest-row';
+      body.append(tr);
+    }
     const foot = document.createElement('tfoot');
-    const total = periods.reduce((a, p) => a + p.interest, 0);
-    foot.append(row('td', ['Total', '', '', '', '', fmt(total)]));
+    foot.append(row('td', ['Total', '', '', fmt(totals.deposits), fmt(totals.interest), fmt(totals.balance)]));
     if (ignored) {
       const tr = document.createElement('tr');
       const td = cell('td', `${ignored} "(interest)" rows in the transactions file were ignored in favour of these.`, 'muted');

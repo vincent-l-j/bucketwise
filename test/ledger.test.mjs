@@ -39,9 +39,12 @@ const rates = [
   { date: '2020-08-27', rate: 5.14 },
 ];
 
+const interestRows = statement => statement.filter(r => r.kind === 'interest');
+
 test('interest: single period matches sheet formula', () => {
-  const { txns, periods } = L.generateInterest([tx('2020-07-04', 840, 'Kids')], rates, { toCat: 'Kids', until: '2020-08-26' });
+  const { txns, statement } = L.generateInterest([tx('2020-07-04', 840, 'Kids')], rates, { toCat: 'Kids', until: '2020-08-26' });
   const expected = r2(840 * (Math.pow(1 + 0.0539 / 365, 53) - 1));
+  const periods = interestRows(statement);
   assert.equal(periods.length, 1);
   assert.equal(periods[0].days, 53);
   assert.deepEqual(txns.map(t => [t.date, t.category, t.amount]),
@@ -49,18 +52,42 @@ test('interest: single period matches sheet formula', () => {
 });
 
 test('interest: splits at rate change and compounds posted interest', () => {
-  const { periods } = L.generateInterest([tx('2020-07-04', 840, 'Kids')], rates, { toCat: 'Kids', until: '2020-09-29' });
-  assert.deepEqual(periods.map(p => [p.from, p.to, p.rate]),
+  const periods = interestRows(L.generateInterest([tx('2020-07-04', 840, 'Kids')], rates, { toCat: 'Kids', until: '2020-09-29' }).statement);
+  assert.deepEqual(periods.map(p => [p.from, p.date, p.rate]),
     [['2020-07-04', '2020-08-26', 5.39], ['2020-08-26', '2020-09-29', 5.14]]);
-  assert.equal(periods[1].balance, r2(840 + periods[0].interest));
+  assert.equal(periods[1].accruedOn, r2(840 + periods[0].interest));
 });
 
 test('interest: same-day deposit is applied after that day\'s interest', () => {
   const txns = [tx('2020-07-04', 840, 'Kids'), tx('2020-07-31', 100, 'Kids')];
-  const { periods } = L.generateInterest(txns, rates, { toCat: 'Kids', until: '2020-08-09' });
-  assert.equal(periods[0].to, '2020-07-31');
-  assert.equal(periods[0].balance, 840);
-  assert.equal(periods[1].balance, r2(940 + periods[0].interest));
+  const periods = interestRows(L.generateInterest(txns, rates, { toCat: 'Kids', until: '2020-08-09' }).statement);
+  assert.equal(periods[0].date, '2020-07-31');
+  assert.equal(periods[0].accruedOn, 840);
+  assert.equal(periods[1].accruedOn, r2(940 + periods[0].interest));
+});
+
+test('interest: statement lists deposits and interest in order with running balance and totals', () => {
+  const txns = [
+    { ...tx('2020-07-04', 840, 'Kids'), description: 'First gift' },
+    { ...tx('2020-07-31', 100, 'Kids'), description: 'Gift' },
+    tx('2020-07-31', -100, 'Savings'),
+  ];
+  const { statement, totals } = L.generateInterest(txns, rates, { toCat: 'Kids', until: '2020-08-09' });
+  const i1 = statement[1].interest, i2 = statement[3].interest;
+  assert.deepEqual(statement.map(r => [r.date, r.kind, r.description, r.balance]), [
+    ['2020-07-04', 'deposit', 'First gift', 840],
+    ['2020-07-31', 'interest', '27 days at 5.39% on $840.00', r2(840 + i1)],
+    ['2020-07-31', 'deposit', 'Gift', r2(940 + i1)],
+    ['2020-08-09', 'interest', `9 days at 5.39% on $${(940 + i1).toFixed(2)}`, r2(940 + i1 + i2)],
+  ]);
+  assert.deepEqual(totals, { deposits: 940, interest: r2(i1 + i2), balance: r2(940 + i1 + i2) });
+});
+
+test('interest: ignores To-category txns after the end date', () => {
+  const txns = [tx('2020-07-04', 840, 'Kids'), tx('2020-08-31', 100, 'Kids')];
+  const { statement, totals } = L.generateInterest(txns, rates, { toCat: 'Kids', until: '2020-08-09' });
+  assert.equal(statement.filter(r => r.kind === 'deposit').length, 1);
+  assert.equal(totals.deposits, 840);
 });
 
 test('interest: errors when no rate covers the start', () => {

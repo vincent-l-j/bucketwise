@@ -49,6 +49,12 @@
   .tables { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
   @media (max-width: 1200px) { .tables { grid-template-columns: 1fr; } }
   .tables .panel + .panel { margin-top: 0; }
+  .tables .wide { grid-column: 1 / -1; }
+  .stats { display: flex; gap: 12px; margin-bottom: 12px; }
+  .stat { flex: 1; border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; }
+  .stat span { display: block; font-size: 12px; }
+  .stat strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+  tr.interest-row td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 </style>
 </head>
 <body>
@@ -117,10 +123,15 @@
         <h2>Balances</h2>
         <table id="summary"></table>
       </div>
-      <div class="panel" id="interest-panel" hidden>
+      <div class="panel wide" id="interest-panel" hidden>
         <div class="row" style="margin-bottom:8px">
-          <h2 style="margin:0">Generated interest</h2>
-          <button id="download-interest" style="flex:none">Download CSV</button>
+          <h2 style="margin:0" id="stmt-title">Statement</h2>
+          <button id="download-interest" style="flex:none">Download interest CSV</button>
+        </div>
+        <div class="stats">
+          <div class="stat"><span class="muted">Deposited</span><strong id="stmt-deposits"></strong></div>
+          <div class="stat"><span class="muted">Interest accrued</span><strong id="stmt-interest"></strong></div>
+          <div class="stat"><span class="muted">Balance</span><strong id="stmt-balance"></strong></div>
         </div>
         <table id="interest"></table>
       </div>
