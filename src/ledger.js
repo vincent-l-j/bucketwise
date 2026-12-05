@@ -1,0 +1,134 @@
+// Pure ledger logic: CSV parsing, category balances, interest generation.
+// Loaded as a plain <script> in the browser (globalThis.Ledger) and via require() in tests.
+(function (root) {
+  'use strict';
+
+  const DAY_MS = 86400000;
+
+  // ISO date (YYYY-MM-DD) <-> integer day number (days since 1970-01-01, UTC).
+  function toDay(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso).trim());
+    if (!m) throw new Error(`Bad date "${iso}" (expected YYYY-MM-DD)`);
+    return Date.UTC(+m[1], +m[2] - 1, +m[3]) / DAY_MS;
+  }
+
+  function fromDay(day) {
+    return new Date(day * DAY_MS).toISOString().slice(0, 10);
+  }
+
+  function parseAmount(raw) {
+    let s = String(raw).replace(/[$,\s]/g, '');
+    if (!s) return NaN;
+    let neg = false;
+    if (s.startsWith('(') && s.endsWith(')')) { neg = true; s = s.slice(1, -1); }
+    const v = Number(s);
+    return neg ? -v : v;
+  }
+
+  // Minimal RFC 4180 parser: quoted fields, escaped quotes, CRLF.
+  function parseRows(text) {
+    const rows = [];
+    let row = [], field = '', inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (inQuotes) {
+        if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+        else if (c === '"') inQuotes = false;
+        else field += c;
+      } else if (c === '"') inQuotes = true;
+      else if (c === ',') { row.push(field); field = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(field); rows.push(row); row = []; field = '';
+      } else field += c;
+    }
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    return rows.filter(r => r.some(f => f.trim() !== ''));
+  }
+
+  function parseTable(text, required) {
+    const [header, ...body] = parseRows(text.replace(/^﻿/, ''));
+    if (!header) throw new Error('File is empty');
+    const cols = header.map(h => h.trim().toLowerCase());
+    const idx = {};
+    for (const name of required) {
+      idx[name] = cols.indexOf(name);
+      if (idx[name] < 0) throw new Error(`Missing column "${name}" (have: ${cols.join(', ')})`);
+    }
+    return { cols, body };
+  }
+
+  // Transactions CSV: date,description,amount,category[,notes]
+  function parseTxns(text) {
+    const { cols, body } = parseTable(text, ['date', 'amount', 'category']);
+    const get = (r, name) => { const i = cols.indexOf(name); return i < 0 ? '' : (r[i] || '').trim(); };
+    return body.map((r, n) => {
+      const amount = parseAmount(get(r, 'amount'));
+      if (Number.isNaN(amount)) throw new Error(`Row ${n + 2}: bad amount "${get(r, 'amount')}"`);
+      const date = get(r, 'date');
+      toDay(date);
+      return { date, description: get(r, 'description'), amount, category: get(r, 'category'), notes: get(r, 'notes') };
+    });
+  }
+
+  // Rates CSV: date,rate_percent — the date is the first day the rate applies.
+  function parseRates(text) {
+    const { cols, body } = parseTable(text, ['date']);
+    let rateCol = cols.findIndex(c => c.startsWith('rate'));
+    if (rateCol < 0) rateCol = 1;
+    return body.map((r, n) => {
+      const rate = Number(String(r[rateCol] || '').replace('%', '').trim());
+      if (!Number.isFinite(rate)) throw new Error(`Rates row ${n + 2}: bad rate "${r[rateCol]}"`);
+      const date = r[cols.indexOf('date')].trim();
+      toDay(date);
+      return { date, rate };
+    }).sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  function round2(x) { return Math.round(x * 100) / 100; }
+
+  // Step series of each category's balance between start and end (inclusive).
+  // Each point is {x: dayNumber, y: balance at end of that day}.
+  function balancesOverTime(txns, { start, end, categories }) {
+    const startDay = toDay(start), endDay = toDay(end);
+    const cats = categories;
+    const bal = Object.fromEntries(cats.map(c => [c, 0]));
+    const deltas = new Map(); // day -> {cat: amount}
+    for (const t of txns) {
+      if (!(t.category in bal)) continue;
+      const d = toDay(t.date);
+      if (d > endDay) continue;
+      if (d < startDay) { bal[t.category] += t.amount; continue; }
+      if (!deltas.has(d)) deltas.set(d, {});
+      const m = deltas.get(d);
+      m[t.category] = (m[t.category] || 0) + t.amount;
+    }
+    const opening = { ...bal };
+    const series = Object.fromEntries(cats.map(c => [c, [{ x: startDay, y: round2(bal[c]) }]]));
+    const total = [{ x: startDay, y: round2(cats.reduce((s, c) => s + bal[c], 0)) }];
+    for (const d of [...deltas.keys()].sort((a, b) => a - b)) {
+      for (const [c, amt] of Object.entries(deltas.get(d))) bal[c] += amt;
+      for (const c of cats) series[c].push({ x: d, y: round2(bal[c]) });
+      total.push({ x: d, y: round2(cats.reduce((s, c) => s + bal[c], 0)) });
+    }
+    if (total[total.length - 1].x < endDay) {
+      for (const c of cats) series[c].push({ x: endDay, y: round2(bal[c]) });
+      total.push({ x: endDay, y: total[total.length - 1].y });
+    }
+    const summary = cats.map(c => ({
+      category: c, start: round2(opening[c]), end: round2(bal[c]), change: round2(bal[c] - opening[c]),
+    }));
+    return { series, total, summary };
+  }
+
+  function toCsv(txns) {
+    const esc = v => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+    const lines = ['date,description,amount,category,notes'];
+    for (const t of txns) lines.push([t.date, t.description, t.amount.toFixed(2), t.category, t.notes || ''].map(esc).join(','));
+    return lines.join('\n') + '\n';
+  }
+
+  const Ledger = { toDay, fromDay, parseAmount, parseRows, parseTxns, parseRates, balancesOverTime, toCsv };
+  if (typeof module !== 'undefined' && module.exports) module.exports = Ledger;
+  else root.Ledger = Ledger;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
