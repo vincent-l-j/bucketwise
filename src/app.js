@@ -290,11 +290,32 @@
   $('clear').addEventListener('click', () => { localStorage.removeItem(KEY); location.reload(); });
   dark.addEventListener('change', () => { renderControls(); render(); });
 
-  // Restore last session.
-  try {
-    if (state.txnsText) ingestTxns(state.txnsText, state.txnsName);
-    if (state.ratesText) ingestRates(state.ratesText, state.ratesName);
-  } catch (e) { showError(e.message); }
-  renderControls();
-  render();
+  // Files in ../data/ (relative to this page) win; only reachable when served over http(s),
+  // since browsers block fetch() from file:// pages.
+  async function autoload() {
+    const found = {};
+    if (location.protocol === 'file:') return found;
+    for (const [key, file, ingest] of [['txns', 'txns.csv', ingestTxns], ['rates', 'rates.csv', ingestRates]]) {
+      try {
+        const res = await fetch(new URL(`../data/${file}`, location.href), { cache: 'no-store' });
+        if (!res.ok) continue;
+        ingest(await res.text(), `data/${file}`);
+        found[key] = true;
+      } catch (e) { showError(`data/${file}: ${e.message}`); }
+    }
+    if (found.rates && state.interestOn === undefined) state.interestOn = true;
+    return found;
+  }
+
+  // Startup: data dir first, then last session's files; otherwise wait for uploads.
+  (async () => {
+    const found = await autoload();
+    try {
+      if (!found.txns && state.txnsText) ingestTxns(state.txnsText, state.txnsName);
+      if (!found.rates && state.ratesText) ingestRates(state.ratesText, state.ratesName);
+    } catch (e) { showError(e.message); }
+    save();
+    renderControls();
+    render();
+  })();
 })();
