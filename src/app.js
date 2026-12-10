@@ -300,10 +300,10 @@
   dark.addEventListener('change', () => { renderControls(); render(); });
 
   // Files in ../data/ (relative to this page) win; only reachable when served over http(s),
-  // since browsers block fetch() from file:// pages.
+  // since browsers block fetch() from file:// and Android content:// pages.
   async function autoload() {
     const found = {};
-    if (location.protocol === 'file:') return found;
+    if (!/^https?:$/.test(location.protocol)) return found;
     for (const [key, file, ingest] of [['txns', 'txns.csv', ingestTxns], ['rates', 'rates.csv', ingestRates]]) {
       try {
         const res = await fetch(new URL(`../data/${file}`, location.href), { cache: 'no-store' });
