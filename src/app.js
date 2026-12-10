@@ -318,6 +318,7 @@
 
   // Startup: data dir first, then last session's files; otherwise wait for uploads.
   (async () => {
+    $('status').textContent = 'Load a transactions CSV to begin.';
     const found = await autoload();
     try {
       if (!found.txns && state.txnsText) ingestTxns(state.txnsText, state.txnsName);
