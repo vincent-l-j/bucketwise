@@ -55,8 +55,18 @@
 
   function today() { return new Date().toLocaleDateString('en-CA'); }
 
+  // FileReader rather than file.text(): wider support in mobile browsers.
+  function readText(file) {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = () => reject(r.error || new Error('could not read file'));
+      r.readAsText(file);
+    });
+  }
+
   function readFile(file, ingest) {
-    file.text().then(text => {
+    readText(file).then(text => {
       showError(); ingest(text, file.name); save(); renderControls(); render();
     }).catch(e => showError(`${file.name}: ${e.message}`));
   }
