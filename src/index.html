@@ -141,6 +141,12 @@
     </div>
   </section>
 </main>
+<script>
+  // Surface any script failure on the page; phones have no console to look at.
+  function reportError(msg) { const el = document.getElementById('error'); if (el) el.textContent = `Error: ${msg}`; }
+  window.addEventListener('error', e => reportError(e.message));
+  window.addEventListener('unhandledrejection', e => reportError((e.reason && e.reason.message) || e.reason));
+</script>
 <script src="chart.js"></script>
 <script src="ledger.js"></script>
 <script src="app.js"></script>

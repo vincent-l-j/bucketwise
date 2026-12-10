@@ -57,9 +57,8 @@
 
   function readFile(file, ingest) {
     file.text().then(text => {
-      try { showError(); ingest(text, file.name); save(); renderControls(); render(); }
-      catch (e) { showError(`${file.name}: ${e.message}`); }
-    });
+      showError(); ingest(text, file.name); save(); renderControls(); render();
+    }).catch(e => showError(`${file.name}: ${e.message}`));
   }
 
   function wireFile(inputId, dropId, ingest) {
