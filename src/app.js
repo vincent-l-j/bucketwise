@@ -68,7 +68,10 @@
   function readFile(file, ingest) {
     readText(file).then(text => {
       showError(); ingest(text, file.name); save(); renderControls(); render();
-    }).catch(e => showError(`${file.name}: ${e.message}`));
+    }).catch(e => showError(`${file.name}: ${e.message}` + (e.name === 'NotFoundError'
+      // Android's "Downloads" picker shortcut hands Chrome a URI it can't open.
+      ? '\nOn Android, pick the file by browsing to it (e.g. Documents → Download), not via the "Downloads" shortcut.'
+      : '')));
   }
 
   function wireFile(inputId, dropId, ingest) {
