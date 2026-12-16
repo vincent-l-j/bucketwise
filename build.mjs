@@ -6,6 +6,7 @@ const read = p => fs.readFileSync(p, 'utf8');
 const sources = {
   'chart.js': 'node_modules/chart.js/dist/chart.umd.min.js',
   'ledger.js': 'src/ledger.js',
+  'host.js': 'src/host-static.js',
   'app.js': 'src/app.js',
 };
 

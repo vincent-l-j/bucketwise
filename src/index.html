@@ -80,17 +80,24 @@
   <aside>
     <section class="panel">
       <h2>Data</h2>
-      <div class="drop" id="drop-txns">
-        <label>Transactions CSV <input type="file" id="file-txns" accept=".csv,text/csv"></label>
-        <small>date, description, amount, category, notes</small>
-        <small id="name-txns"></small>
+      <!-- The host script (host-*.js) shows the panel for its data source. -->
+      <div id="data-static" hidden>
+        <div class="drop" id="drop-txns">
+          <label>Transactions CSV <input type="file" id="file-txns" accept=".csv,text/csv"></label>
+          <small>date, description, amount, category, notes</small>
+          <small id="name-txns"></small>
+        </div>
+        <div class="drop" id="drop-rates">
+          <label>Rate changes CSV <input type="file" id="file-rates" accept=".csv,text/csv"></label>
+          <small>date, rate_percent (date = first day the rate applies)</small>
+          <small id="name-rates"></small>
+        </div>
+        <button id="clear">Forget saved files</button>
       </div>
-      <div class="drop" id="drop-rates">
-        <label>Rate changes CSV <input type="file" id="file-rates" accept=".csv,text/csv"></label>
-        <small>date, rate_percent (date = first day the rate applies)</small>
-        <small id="name-rates"></small>
+      <div id="data-sheet" hidden>
+        <p class="muted" id="sheet-status"></p>
+        <button id="reload">Reload from sheet</button>
       </div>
-      <button id="clear">Forget saved files</button>
       <div class="error" id="error"></div>
     </section>
 
@@ -168,6 +175,7 @@
 </script>
 <script src="chart.js"></script>
 <script src="ledger.js"></script>
+<script src="host.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

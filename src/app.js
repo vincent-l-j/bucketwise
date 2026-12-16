@@ -1,9 +1,9 @@
-// UI wiring: file loading, controls, chart and tables. Logic lives in ledger.js.
+// UI wiring: controls, chart and tables. Logic lives in ledger.js; data and settings I/O in the host (host-*.js).
 (function () {
   'use strict';
   const L = window.Ledger;
+  const Host = window.Host;
   const $ = id => document.getElementById(id);
-  const KEY = 'bucketwise.v1';
 
   const PALETTE = {
     light: ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'],
@@ -14,17 +14,19 @@
   const money = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' });
   const fmt = v => money.format(v);
 
-  const state = load();
-  // One bucket per interest-earning category; older saves held a single To/From pair.
-  if (!state.buckets) state.buckets = [{ toCat: state.toCat || '', fromCat: state.fromCat || '' }];
-  delete state.toCat; delete state.fromCat;
+  let state;
   let txns = [], rates = [], allCats = [], chart = null, lastInterest = [];
+  setState({});
 
-  function load() {
-    try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
+  // Settings as saved by the host; one bucket per interest-earning category, older saves held a single To/From pair.
+  function setState(saved) {
+    state = { ...saved };
+    if (!state.buckets) state.buckets = [{ toCat: state.toCat || '', fromCat: state.fromCat || '' }];
+    delete state.toCat; delete state.fromCat;
   }
+
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { showError(`Could not save to localStorage: ${e.message}`); }
+    try { Host.save(state); } catch (e) { showError(e.message); }
   }
   function showError(msg) { $('error').textContent = msg || ''; }
 
@@ -37,13 +39,11 @@
     return { color: hues[i % hues.length], dash: i >= hues.length ? [6, 4] : [] };
   }
 
-  function ingestTxns(text, name) {
-    txns = L.parseTxns(text);
+  function ingestTxns(list) {
+    txns = list;
     const counts = {};
     for (const t of txns) counts[t.category] = (counts[t.category] || 0) + 1;
     allCats = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
-    state.txnsText = text; state.txnsName = name;
-    $('name-txns').textContent = `Loaded: ${name} (${txns.length} rows)`;
     for (const b of state.buckets) if (!b.fromCat) b.fromCat = defaultFrom();
     const dates = txns.map(t => t.date).sort();
     if (!state.start) state.start = dates[0];
@@ -52,43 +52,22 @@
 
   function defaultFrom() { return allCats.includes('Savings') ? 'Savings' : ''; }
 
-  function ingestRates(text, name) {
-    rates = L.parseRates(text);
-    state.ratesText = text; state.ratesName = name;
-    $('name-rates').textContent = `Loaded: ${name} (${rates.length} rates)`;
+  function ingestRates(list) {
+    rates = list;
+    if (rates.length && state.interestOn === undefined) state.interestOn = true;
+  }
+
+  // Data from the host, at startup or later (upload, reload); {txns?: {list}, rates?: {list}}.
+  function ingest(data) {
+    if (data.txns) ingestTxns(data.txns.list);
+    if (data.rates) ingestRates(data.rates.list);
+  }
+
+  function onData(data) {
+    showError(); ingest(data); save(); renderControls(); render();
   }
 
   function today() { return new Date().toLocaleDateString('en-CA'); }
-
-  // FileReader rather than file.text(): wider support in mobile browsers.
-  function readText(file) {
-    return new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result);
-      r.onerror = () => reject(r.error || new Error('could not read file'));
-      r.readAsText(file);
-    });
-  }
-
-  function readFile(file, ingest) {
-    readText(file).then(text => {
-      showError(); ingest(text, file.name); save(); renderControls(); render();
-    }).catch(e => showError(`${file.name}: ${e.message}` + (e.name === 'NotFoundError'
-      // Android's "Downloads" picker shortcut hands Chrome a URI it can't open.
-      ? '\nOn Android, pick the file by browsing to it (e.g. Documents → Download), not via the "Downloads" shortcut.'
-      : '')));
-  }
-
-  function wireFile(inputId, dropId, ingest) {
-    $(inputId).addEventListener('change', e => e.target.files[0] && readFile(e.target.files[0], ingest));
-    const drop = $(dropId);
-    drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
-    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-    drop.addEventListener('drop', e => {
-      e.preventDefault(); drop.classList.remove('over');
-      if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0], ingest);
-    });
-  }
 
   function hidden() { return new Set(state.hiddenCats || []); }
 
@@ -304,9 +283,6 @@
   function setRange(start, end) { state.start = start; state.end = end; save(); renderControls(); render(); }
 
   // --- wiring ---
-  wireFile('file-txns', 'drop-txns', ingestTxns);
-  wireFile('file-rates', 'drop-rates', ingestRates);
-
   for (const id of ['start', 'end']) {
     $(id).addEventListener('change', e => { state[id] = e.target.value; save(); render(); });
   }
@@ -329,34 +305,16 @@
     a.href = URL.createObjectURL(blob); a.download = `interest-to-${state.end}.csv`; a.click();
     URL.revokeObjectURL(a.href);
   });
-  $('clear').addEventListener('click', () => { localStorage.removeItem(KEY); location.reload(); });
   dark.addEventListener('change', () => { renderControls(); render(); });
 
-  // Files in ../data/ (relative to this page) win; only reachable when served over http(s),
-  // since browsers block fetch() from file:// and Android content:// pages.
-  async function autoload() {
-    const found = {};
-    if (!/^https?:$/.test(location.protocol)) return found;
-    for (const [key, file, ingest] of [['txns', 'txns.csv', ingestTxns], ['rates', 'rates.csv', ingestRates]]) {
-      try {
-        const res = await fetch(new URL(`../data/${file}`, location.href), { cache: 'no-store' });
-        if (!res.ok) continue;
-        ingest(await res.text(), `data/${file}`);
-        found[key] = true;
-      } catch (e) { showError(`data/${file}: ${e.message}`); }
-    }
-    if (found.rates && state.interestOn === undefined) state.interestOn = true;
-    return found;
-  }
-
-  // Startup: data dir first, then last session's files; otherwise wait for uploads.
+  // Startup: the host loads saved settings and whatever data it can find; later data arrives via onData.
   (async () => {
-    $('status').textContent = 'Load a transactions CSV to begin.';
-    const found = await autoload();
-    try {
-      if (!found.txns && state.txnsText) ingestTxns(state.txnsText, state.txnsName);
-      if (!found.rates && state.ratesText) ingestRates(state.ratesText, state.ratesName);
-    } catch (e) { showError(e.message); }
+    $('status').textContent = 'Loading…';
+    let data = {};
+    try { data = await Host.start({ onData, onError: showError }); } catch (e) { showError(e.message); }
+    setState(data.settings || {});
+    ingest(data);
+    if (!txns.length) $('status').textContent = 'Load transactions to begin.';
     save();
     renderControls();
     render();
