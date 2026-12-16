@@ -310,8 +310,11 @@
   // Startup: the host loads saved settings and whatever data it can find; later data arrives via onData.
   (async () => {
     $('status').textContent = 'Loading…';
-    let data = {};
-    try { data = await Host.start({ onData, onError: showError }); } catch (e) { showError(e.message); }
+    let data;
+    try { data = await Host.start({ onData, onError: showError }); } catch (e) {
+      // Leave saved settings alone: they were never loaded, so saving now would replace them with defaults.
+      showError(e.message); $('status').textContent = 'Could not load data.'; return;
+    }
     setState(data.settings || {});
     ingest(data);
     if (!txns.length) $('status').textContent = 'Load transactions to begin.';
