@@ -18,35 +18,36 @@ including percent (`4.50%`).
 
 ## One-time setup
 
-1. Turn on the Apps Script API: <https://script.google.com/home/usersettings>.
-2. Open the spreadsheet, choose **Extensions → Apps Script**, then **Project Settings**, and copy the **Script ID**.
-3. At the repo root, copy `apps-script/.clasp.json.example` to `.clasp.json` and paste in the Script ID.
-4. Log in, then build and push:
+1. Build the files:
    ```sh
-   npx clasp login
-   npm run push
+   npm run build:gas
    ```
-5. In the Apps Script editor, choose **Deploy → New deployment**, type **Web app**:
+   This writes `apps-script/build/Code.js`, `Index.html` and `appsscript.json`.
+2. Open the spreadsheet and choose **Extensions → Apps Script**.
+3. In **Project Settings** (the gear icon), tick **Show "appsscript.json" manifest file in editor**.
+4. Back in the **Editor**, replace the contents of each file with the matching built file:
+   - `Code.gs`: paste `build/Code.js`.
+   - `appsscript.json`: paste `build/appsscript.json`. It limits the script to this one spreadsheet; without it, Apps Script asks for access to all your sheets.
+   - Add an HTML file named exactly `Index` (the editor adds `.html`) and paste `build/Index.html`. It's one large file because Chart.js is inlined.
+5. Save, then choose **Deploy → New deployment**, type **Web app**:
    - Execute as: **User accessing the web app**
    - Who has access: **Anyone with Google account**
 
    Only people the spreadsheet is shared with can read its data. Anyone else gets an error.
-6. Copy the **deployment ID** and the `/exec` **URL**. Share the URL with the family. Each person
-   approves access to the spreadsheet the first time they open it.
+6. Copy the `/exec` **URL** and share it with the family. Each person approves access to the
+   spreadsheet the first time they open it.
 
 ## Updating
 
-```sh
-npm run push                                          # test via Deploy → Test deployments (/dev URL)
-BUCKETWISE_DEPLOYMENT_ID=<id> npm run deploy          # publish to the shared /exec URL
-```
-
-`deploy` makes a new version under the same deployment, so the URL doesn't change.
+1. Run `npm run build:gas` and paste over whichever built files changed (usually `Index.html`).
+2. To try it first, use **Deploy → Test deployments**, which serves the saved code at a `/dev` URL.
+3. To publish, choose **Deploy → Manage deployments**, edit (pencil icon) the web app, set
+   **Version** to **New version**, then **Deploy**. The `/exec` URL stays the same.
 
 ## How it fits together
 
 - `Code.js` is the server. `doGet` serves the page. `getData` returns both tabs as strings (dates
   as `YYYY-MM-DD`) plus the user's settings. `saveSettings` stores them.
 - `npm run build:gas` inlines Chart.js, `src/ledger.js`, `src/host-gas.js` and `src/app.js` into
-  `build/Index.html` and copies `Code.js` and `appsscript.json` next to it. clasp pushes `build/`.
+  `build/Index.html` and copies `Code.js` and `appsscript.json` next to it.
 - The static app (`npm run build`) uses `src/host-static.js` instead. Everything else is shared.

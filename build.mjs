@@ -1,6 +1,6 @@
 // Inline Chart.js and src/*.js into src/index.html (works offline).
 //   node build.mjs      → dist/index.html, static app reading CSV files
-//   node build.mjs gas  → apps-script/build/, Apps Script web app reading the bound sheet (push with clasp)
+//   node build.mjs gas  → apps-script/build/, Apps Script web app reading the bound sheet (paste into the editor)
 import fs from 'node:fs';
 import path from 'node:path';
 
