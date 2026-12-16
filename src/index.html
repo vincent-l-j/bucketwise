@@ -26,7 +26,7 @@
   label { display: block; margin: 6px 0; }
   .row { display: flex; gap: 8px; align-items: center; }
   .row > * { flex: 1; min-width: 0; }
-  input[type=date], input[type=text] { width: 100%; padding: 5px 6px; border: 1px solid var(--border); border-radius: 5px;
+  input[type=date], input[type=text], select { width: 100%; padding: 5px 6px; border: 1px solid var(--border); border-radius: 5px;
     background: var(--bg); color: var(--text); font: inherit; }
   button { font: inherit; padding: 4px 10px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg);
     color: var(--text); cursor: pointer; }
@@ -107,8 +107,8 @@
       <h2>Interest</h2>
       <label><input type="checkbox" id="interest-on"> Generate interest from rate file</label>
       <div class="row">
-        <label>To category <input type="text" id="to-cat"></label>
-        <label>From category <input type="text" id="from-cat"></label>
+        <label>To category <select id="to-cat"></select></label>
+        <label>From category <select id="from-cat"></select></label>
       </div>
       <small class="muted">Daily compounding on the To category's balance, posted at each deposit, the day before each rate change, and the end date.</small>
     </section>

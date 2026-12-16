@@ -87,13 +87,20 @@
 
   function hidden() { return new Set(state.hiddenCats || []); }
 
+  // Category picker; keeps a saved choice selectable even if the loaded file lacks it.
+  function fillCatSelect(sel, value) {
+    const cats = value && !allCats.includes(value) ? [value, ...allCats] : allCats;
+    sel.replaceChildren(new Option('— choose —', ''), ...cats.map(c => new Option(c, c)));
+    sel.value = value || '';
+  }
+
   function renderControls() {
     $('start').value = state.start || '';
     $('end').value = state.end || '';
     $('show-total').checked = !!state.showTotal;
     $('interest-on').checked = !!state.interestOn;
-    $('to-cat').value = state.toCat || '';
-    $('from-cat').value = state.fromCat || '';
+    fillCatSelect($('to-cat'), state.toCat);
+    fillCatSelect($('from-cat'), state.fromCat);
     const h = hidden();
     $('cats').replaceChildren(...allCats.map(cat => {
       const label = document.createElement('label');
@@ -291,7 +298,7 @@
   $('show-total').addEventListener('change', e => { state.showTotal = e.target.checked; save(); render(); });
   $('interest-on').addEventListener('change', e => { state.interestOn = e.target.checked; save(); render(); });
   for (const [id, key] of [['to-cat', 'toCat'], ['from-cat', 'fromCat']]) {
-    $(id).addEventListener('change', e => { state[key] = e.target.value.trim(); save(); render(); });
+    $(id).addEventListener('change', e => { state[key] = e.target.value; save(); render(); });
   }
   $('download-interest').addEventListener('click', () => {
     const blob = new Blob([L.toCsv(lastInterest)], { type: 'text/csv' });
