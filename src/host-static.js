@@ -1,4 +1,4 @@
-// Static host: data from ../data/*.csv or uploaded files, settings and last files in localStorage.
+// Static host: data from ../data/*.csv, uploaded files or ../data/*-sample.csv, settings and last files in localStorage.
 // Host contract (see app.js): start({onData, onError}) -> Promise<{settings, txns?, rates?}>, save(settings).
 (function () {
   'use strict';
@@ -24,10 +24,10 @@
     rates: { parse: L.parseRates, label: list => `${list.length} rates` },
   };
 
-  // Parse a file's text, remember it and show its name; returns {list} for app.js.
-  function ingest(kind, text, name) {
+  // Parse a file's text, remember it (unless told not to) and show its name; returns {list} for app.js.
+  function ingest(kind, text, name, remember = true) {
     const list = kinds[kind].parse(text);
-    files[`${kind}Text`] = text; files[`${kind}Name`] = name;
+    if (remember) { files[`${kind}Text`] = text; files[`${kind}Name`] = name; }
     $(`name-${kind}`).textContent = `Loaded: ${name} (${kinds[kind].label(list)})`;
     return { list };
   }
@@ -59,33 +59,37 @@
     });
   }
 
-  // Files in ../data/ (relative to this page) win; only reachable when served over http(s),
-  // since browsers block fetch() from file:// and Android content:// pages.
-  async function autoload(onError) {
+  // Files in ../data/ (relative to this page), named <kind><suffix>.csv; only reachable when served
+  // over http(s), since browsers block fetch() from file:// and Android content:// pages.
+  async function autoload(kindList, suffix, onError) {
     const found = {};
     if (!/^https?:$/.test(location.protocol)) return found;
-    for (const kind of Object.keys(kinds)) {
-      const file = `${kind}.csv`;
+    for (const kind of kindList) {
+      const file = `${kind}${suffix}.csv`;
       try {
         const res = await fetch(new URL(`../data/${file}`, location.href), { cache: 'no-store' });
         if (!res.ok) continue;
-        found[kind] = ingest(kind, await res.text(), `data/${file}`);
+        // Sample files aren't remembered, so a reload after uploading your own files drops the sample.
+        found[kind] = ingest(kind, await res.text(), `data/${file}`, !suffix);
       } catch (e) { onError(`data/${file}: ${e.message}`); }
     }
     return found;
   }
 
-  // Startup: data dir first, then last session's files; otherwise wait for uploads.
+  // Startup: data dir first, then last session's files, then the sample data if neither had anything;
+  // otherwise wait for uploads. The sample comes last so it never replaces files someone uploaded.
   async function start(handlers) {
     $('data-static').hidden = false;
     for (const kind of Object.keys(kinds)) wireFile(kind, handlers);
     $('clear').addEventListener('click', () => { localStorage.removeItem(KEY); location.reload(); });
     const settings = load();
-    const data = await autoload(handlers.onError);
+    const data = await autoload(Object.keys(kinds), '', handlers.onError);
     for (const kind of Object.keys(kinds)) {
       if (data[kind] || !files[`${kind}Text`]) continue;
       try { data[kind] = ingest(kind, files[`${kind}Text`], files[`${kind}Name`]); } catch (e) { handlers.onError(e.message); }
     }
+    // All or nothing: real transactions with sample rates would give made-up interest.
+    if (!Object.keys(data).length) Object.assign(data, await autoload(Object.keys(kinds), '-sample', handlers.onError));
     return { settings, ...data };
   }
 
