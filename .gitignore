@@ -1,6 +1,7 @@
 node_modules/
 dist/
-data/
+data/*
+!data/*-sample.csv
 .DS_Store
 apps-script/build/
 .clasp.json
