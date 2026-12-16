@@ -3,10 +3,14 @@
   "private": true,
   "scripts": {
     "build": "node build.mjs",
+    "build:gas": "node build.mjs gas",
     "start": "node build.mjs && node serve.mjs",
+    "push": "node build.mjs gas && clasp push --force",
+    "deploy": "npm run push && clasp update-deployment \"$BUCKETWISE_DEPLOYMENT_ID\"",
     "test": "node --test \"test/*.test.mjs\""
   },
   "devDependencies": {
+    "@google/clasp": "^3.4.1",
     "chart.js": "^4.4.0",
     "playwright": "1.63.0"
   }
