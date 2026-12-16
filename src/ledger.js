@@ -46,8 +46,13 @@
     return rows.filter(r => r.some(f => f.trim() !== ''));
   }
 
-  function parseTable(text, required) {
-    const [header, ...body] = parseRows(text.replace(/^﻿/, ''));
+  function parseCsv(text) { return parseRows(text.replace(/^﻿/, '')); }
+
+  // Header row + body rows of cells, from parseCsv or a sheet's values; blank rows are skipped.
+  function parseTable(rows, required) {
+    const [header, ...body] = rows
+      .map(r => r.map(f => (f == null ? '' : String(f))))
+      .filter(r => r.some(f => f.trim() !== ''));
     if (!header) throw new Error('File is empty');
     const cols = header.map(h => h.trim().toLowerCase());
     const idx = {};
@@ -58,9 +63,10 @@
     return { cols, body };
   }
 
-  // Transactions CSV: date,description,amount,category[,notes]
-  function parseTxns(text) {
-    const { cols, body } = parseTable(text, ['date', 'amount', 'category']);
+  // Transactions: date,description,amount,category[,notes]
+  function parseTxns(text) { return parseTxnsRows(parseCsv(text)); }
+  function parseTxnsRows(rows) {
+    const { cols, body } = parseTable(rows, ['date', 'amount', 'category']);
     const get = (r, name) => { const i = cols.indexOf(name); return i < 0 ? '' : (r[i] || '').trim(); };
     return body.map((r, n) => {
       const amount = parseAmount(get(r, 'amount'));
@@ -71,9 +77,10 @@
     });
   }
 
-  // Rates CSV: date,rate_percent — the date is the first day the rate applies.
-  function parseRates(text) {
-    const { cols, body } = parseTable(text, ['date']);
+  // Rates: date,rate_percent — the date is the first day the rate applies.
+  function parseRates(text) { return parseRatesRows(parseCsv(text)); }
+  function parseRatesRows(rows) {
+    const { cols, body } = parseTable(rows, ['date']);
     let rateCol = cols.findIndex(c => c.startsWith('rate'));
     if (rateCol < 0) rateCol = 1;
     return body.map((r, n) => {
@@ -207,7 +214,7 @@
     return lines.join('\n') + '\n';
   }
 
-  const Ledger = { toDay, fromDay, parseAmount, parseRows, parseTxns, parseRates, generateInterest, generateBucketsInterest, balancesOverTime, toCsv };
+  const Ledger = { toDay, fromDay, parseAmount, parseRows, parseTxns, parseTxnsRows, parseRates, parseRatesRows, generateInterest, generateBucketsInterest, balancesOverTime, toCsv };
   if (typeof module !== 'undefined' && module.exports) module.exports = Ledger;
   else root.Ledger = Ledger;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

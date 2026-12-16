@@ -25,6 +25,17 @@ test('parseRates sorts and accepts percent sign', () => {
     [{ date: '2026-01-01', rate: 5 }, { date: '2026-02-01', rate: 5.5 }]);
 });
 
+test('row parsers read sheet display values, skipping blank rows', () => {
+  const t = L.parseTxnsRows([
+    ['Category', 'Date', 'Amount', 'Description'],
+    ['Gifts', '2026-01-02', '$(1,010.00)', 'Gift'],
+    ['', '', '', ''],
+  ]);
+  assert.deepEqual(t, [{ date: '2026-01-02', description: 'Gift', amount: -1010, category: 'Gifts', notes: '' }]);
+  assert.deepEqual(L.parseRatesRows([['date', 'rate_percent'], ['2026-01-01', '4.50%']]), [{ date: '2026-01-01', rate: 4.5 }]);
+  assert.throws(() => L.parseTxnsRows([]), /empty/);
+});
+
 test('balancesOverTime: opening balance, steps and end point', () => {
   const txns = [tx('2026-01-01', 100, 'A'), tx('2026-01-05', 50, 'A'), tx('2026-01-05', 20, 'B'), tx('2026-01-09', 1, 'A')];
   const res = L.balancesOverTime(txns, { start: '2026-01-03', end: '2026-01-07', categories: ['A', 'B'] });
