@@ -54,6 +54,9 @@
   .stat { flex: 1; border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; }
   .stat span { display: block; font-size: 12px; }
   .stat strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .bucket { align-items: end; }
+  .bucket button { flex: none; margin-bottom: 6px; }
+  .statement + .statement { margin-top: 24px; }
   tr.interest-row td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 </style>
 </head>
@@ -106,11 +109,9 @@
     <section class="panel">
       <h2>Interest</h2>
       <label><input type="checkbox" id="interest-on"> Generate interest from rate file</label>
-      <div class="row">
-        <label>To category <select id="to-cat"></select></label>
-        <label>From category <select id="from-cat"></select></label>
-      </div>
-      <small class="muted">Daily compounding on the To category's balance, posted at each deposit, the day before each rate change, and the end date.</small>
+      <div id="buckets"></div>
+      <button id="add-bucket">Add bucket</button>
+      <small class="muted">Each bucket compounds daily on its To category's balance, posted at each deposit, the day before each rate change, and the end date.</small>
     </section>
   </aside>
 
@@ -128,19 +129,26 @@
       </div>
       <div class="panel wide" id="interest-panel" hidden>
         <div class="row" style="margin-bottom:8px">
-          <h2 style="margin:0" id="stmt-title">Statement</h2>
+          <h2 style="margin:0">Interest statements</h2>
           <button id="download-interest" style="flex:none">Download interest CSV</button>
         </div>
-        <div class="stats">
-          <div class="stat"><span class="muted">Deposited</span><strong id="stmt-deposits"></strong></div>
-          <div class="stat"><span class="muted">Interest accrued</span><strong id="stmt-interest"></strong></div>
-          <div class="stat"><span class="muted">Balance</span><strong id="stmt-balance"></strong></div>
-        </div>
-        <table id="interest"></table>
+        <p class="muted" id="interest-ignored" hidden></p>
+        <div id="statements"></div>
       </div>
     </div>
   </section>
 </main>
+<template id="statement-tpl">
+  <section class="statement">
+    <h2 class="stmt-title"></h2>
+    <div class="stats">
+      <div class="stat"><span class="muted">Deposited</span><strong class="stmt-deposits"></strong></div>
+      <div class="stat"><span class="muted">Interest accrued</span><strong class="stmt-interest"></strong></div>
+      <div class="stat"><span class="muted">Balance</span><strong class="stmt-balance"></strong></div>
+    </div>
+    <table class="stmt-table"></table>
+  </section>
+</template>
 <script>
   // Surface any script failure on the page; phones have no console to look at.
   function reportError(msg) { const el = document.getElementById('error'); if (el) el.textContent = `Error: ${msg}`; }

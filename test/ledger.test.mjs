@@ -93,3 +93,19 @@ test('interest: ignores To-category txns after the end date', () => {
 test('interest: errors when no rate covers the start', () => {
   assert.throws(() => L.generateInterest([tx('2018-12-31', 1, 'Kids')], rates, { toCat: 'Kids', until: '2019-01-31' }), /No interest rate/);
 });
+
+test('buckets: each bucket accrues on its own balance and statements stay separate', () => {
+  const txns = [tx('2020-07-04', 840, 'Kids'), tx('2020-07-04', 200, 'Twins'), tx('2020-07-04', 500, 'Bills')];
+  const buckets = [{ toCat: 'Kids', fromCat: 'Savings' }, { toCat: 'Twins', fromCat: 'Bills' }];
+  const res = L.generateBucketsInterest(txns, rates, buckets, '2020-08-09');
+  const single = b => L.generateInterest(txns, rates, { ...b, until: '2020-08-09' });
+  assert.deepEqual(res.statements.map(s => [s.toCat, s.totals]), buckets.map(b => [b.toCat, single(b).totals]));
+  assert.deepEqual(res.txns, buckets.flatMap(b => single(b).txns));
+});
+
+test('buckets: rejects a To category that is reused, pays itself, or funds another bucket', () => {
+  const run = buckets => () => L.generateBucketsInterest([], rates, buckets, '2020-08-09');
+  assert.throws(run([{ toCat: 'Kids', fromCat: 'Savings' }, { toCat: 'Kids', fromCat: 'Bills' }]), /more than one bucket/);
+  assert.throws(run([{ toCat: 'Kids', fromCat: 'Kids' }]), /itself/);
+  assert.throws(run([{ toCat: 'Kids', fromCat: 'Savings' }, { toCat: 'Twins', fromCat: 'Kids' }]), /can't also pay/);
+});

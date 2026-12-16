@@ -187,6 +187,19 @@
     return { series, total, summary };
   }
 
+  // Interest for several buckets at once. Each is generated from the input txns alone, so a To
+  // category must be unique and can't also fund a bucket.
+  function generateBucketsInterest(txns, rates, buckets, until) {
+    const tos = buckets.map(b => b.toCat);
+    for (const b of buckets) {
+      if (b.toCat === b.fromCat) throw new Error(`${b.toCat} can't pay interest to itself`);
+      if (tos.filter(c => c === b.toCat).length > 1) throw new Error(`${b.toCat} is used by more than one bucket`);
+      if (tos.includes(b.fromCat)) throw new Error(`${b.fromCat} earns interest, so it can't also pay it`);
+    }
+    const statements = buckets.map(b => ({ ...b, ...generateInterest(txns, rates, { ...b, until }) }));
+    return { txns: statements.flatMap(s => s.txns), statements };
+  }
+
   function toCsv(txns) {
     const esc = v => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
     const lines = ['date,description,amount,category,notes'];
@@ -194,7 +207,7 @@
     return lines.join('\n') + '\n';
   }
 
-  const Ledger = { toDay, fromDay, parseAmount, parseRows, parseTxns, parseRates, generateInterest, balancesOverTime, toCsv };
+  const Ledger = { toDay, fromDay, parseAmount, parseRows, parseTxns, parseRates, generateInterest, generateBucketsInterest, balancesOverTime, toCsv };
   if (typeof module !== 'undefined' && module.exports) module.exports = Ledger;
   else root.Ledger = Ledger;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

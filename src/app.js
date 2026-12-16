@@ -15,6 +15,9 @@
   const fmt = v => money.format(v);
 
   const state = load();
+  // One bucket per interest-earning category; older saves held a single To/From pair.
+  if (!state.buckets) state.buckets = [{ toCat: state.toCat || '', fromCat: state.fromCat || '' }];
+  delete state.toCat; delete state.fromCat;
   let txns = [], rates = [], allCats = [], chart = null, lastInterest = [];
 
   function load() {
@@ -41,11 +44,13 @@
     allCats = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
     state.txnsText = text; state.txnsName = name;
     $('name-txns').textContent = `Loaded: ${name} (${txns.length} rows)`;
-    if (!state.fromCat) state.fromCat = allCats.includes('Savings') ? 'Savings' : '';
+    for (const b of state.buckets) if (!b.fromCat) b.fromCat = defaultFrom();
     const dates = txns.map(t => t.date).sort();
     if (!state.start) state.start = dates[0];
     if (!state.end) state.end = today();
   }
+
+  function defaultFrom() { return allCats.includes('Savings') ? 'Savings' : ''; }
 
   function ingestRates(text, name) {
     rates = L.parseRates(text);
@@ -94,13 +99,30 @@
     sel.value = value || '';
   }
 
+  function bucketRow(b, i) {
+    const pick = (text, key) => {
+      const sel = document.createElement('select');
+      fillCatSelect(sel, b[key]);
+      sel.addEventListener('change', () => { b[key] = sel.value; save(); render(); });
+      const label = document.createElement('label');
+      label.append(text, sel);
+      return label;
+    };
+    const remove = document.createElement('button');
+    remove.textContent = '×'; remove.title = 'Remove bucket';
+    remove.addEventListener('click', () => { state.buckets.splice(i, 1); save(); renderControls(); render(); });
+    const div = document.createElement('div');
+    div.className = 'row bucket';
+    div.append(pick('To category ', 'toCat'), pick('From category ', 'fromCat'), remove);
+    return div;
+  }
+
   function renderControls() {
     $('start').value = state.start || '';
     $('end').value = state.end || '';
     $('show-total').checked = !!state.showTotal;
     $('interest-on').checked = !!state.interestOn;
-    fillCatSelect($('to-cat'), state.toCat);
-    fillCatSelect($('from-cat'), state.fromCat);
+    $('buckets').replaceChildren(...state.buckets.map(bucketRow));
     const h = hidden();
     $('cats').replaceChildren(...allCats.map(cat => {
       const label = document.createElement('label');
@@ -128,11 +150,10 @@
     if (!rates.length) throw new Error('Interest is on but no rate changes CSV is loaded.');
     // Hand-entered interest rows would double count against the generated ones.
     const base = txns.filter(t => !/\(interest\)/i.test(t.description));
-    const { txns: gen, statement, totals } = L.generateInterest(base, rates, {
-      toCat: state.toCat, fromCat: state.fromCat, until: state.end,
-    });
+    const buckets = state.buckets.filter(b => b.toCat && b.fromCat);
+    const { txns: gen, statements } = L.generateBucketsInterest(base, rates, buckets, state.end);
     lastInterest = gen;
-    renderInterest(statement, totals, txns.length - base.length);
+    renderInterest(statements, txns.length - base.length);
     return { list: base.concat(gen) };
   }
 
@@ -245,14 +266,21 @@
     return tr;
   }
 
-  // The To category's full statement up to the end date, so each interest posting can be checked by hand.
-  function renderInterest(statement, totals, ignored) {
-    $('stmt-title').textContent = `${state.toCat} statement to ${state.end}`;
-    $('stmt-deposits').textContent = fmt(totals.deposits);
-    $('stmt-interest').textContent = fmt(totals.interest);
-    $('stmt-balance').textContent = fmt(totals.balance);
+  // Each bucket's full statement up to the end date, so every interest posting can be checked by hand.
+  function renderInterest(statements, ignored) {
+    $('interest-ignored').hidden = !ignored;
+    $('interest-ignored').textContent = `${ignored} "(interest)" rows in the transactions file were ignored in favour of these.`;
+    $('statements').replaceChildren(...statements.map(renderStatement));
+  }
 
-    const t = $('interest');
+  function renderStatement({ toCat, statement, totals }) {
+    const el = $('statement-tpl').content.firstElementChild.cloneNode(true);
+    const q = cls => el.querySelector(`.${cls}`);
+    q('stmt-title').textContent = `${toCat} statement to ${state.end}`;
+    q('stmt-deposits').textContent = fmt(totals.deposits);
+    q('stmt-interest').textContent = fmt(totals.interest);
+    q('stmt-balance').textContent = fmt(totals.balance);
+
     const head = document.createElement('thead');
     head.append(row('th', ['Date', 'Type', 'Detail', 'Deposit', 'Interest', 'Balance']));
     const body = document.createElement('tbody');
@@ -269,13 +297,8 @@
     }
     const foot = document.createElement('tfoot');
     foot.append(row('td', ['Total', '', '', fmt(totals.deposits), fmt(totals.interest), fmt(totals.balance)]));
-    if (ignored) {
-      const tr = document.createElement('tr');
-      const td = cell('td', `${ignored} "(interest)" rows in the transactions file were ignored in favour of these.`, 'muted');
-      td.colSpan = 6; td.style.textAlign = 'left'; td.style.fontWeight = 'normal';
-      tr.append(td); foot.append(tr);
-    }
-    t.replaceChildren(head, body, foot);
+    q('stmt-table').replaceChildren(head, body, foot);
+    return el;
   }
 
   function setRange(start, end) { state.start = start; state.end = end; save(); renderControls(); render(); }
@@ -297,9 +320,9 @@
   $('cats-none').addEventListener('click', () => { state.hiddenCats = [...allCats]; save(); renderControls(); render(); });
   $('show-total').addEventListener('change', e => { state.showTotal = e.target.checked; save(); render(); });
   $('interest-on').addEventListener('change', e => { state.interestOn = e.target.checked; save(); render(); });
-  for (const [id, key] of [['to-cat', 'toCat'], ['from-cat', 'fromCat']]) {
-    $(id).addEventListener('change', e => { state[key] = e.target.value; save(); render(); });
-  }
+  $('add-bucket').addEventListener('click', () => {
+    state.buckets.push({ toCat: '', fromCat: defaultFrom() }); save(); renderControls(); render();
+  });
   $('download-interest').addEventListener('click', () => {
     const blob = new Blob([L.toCsv(lastInterest)], { type: 'text/csv' });
     const a = document.createElement('a');
