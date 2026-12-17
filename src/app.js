@@ -143,7 +143,7 @@
       showError();
       if (!state.start || !state.end || state.start > state.end) throw new Error('Start date must be on or before end date.');
       ({ list } = effectiveTxns());
-    } catch (e) { showError(e.message); return; }
+    } catch (e) { showError(e.message); $('status').textContent = 'See the error in the Data panel.'; return; }
 
     const h = hidden();
     const cats = allCats.filter(c => !h.has(c));
