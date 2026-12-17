@@ -7,6 +7,7 @@
   const KEY = 'bucketwise.v1';
   const FILE_KEYS = ['txnsText', 'txnsName', 'ratesText', 'ratesName'];
   const files = {}; // last loaded file texts and names, saved alongside the settings
+  let showingSample = false;
 
   function save(settings) {
     try { localStorage.setItem(KEY, JSON.stringify({ ...settings, ...files })); } catch (e) { throw new Error(`Could not save to localStorage: ${e.message}`); }
@@ -44,7 +45,13 @@
 
   function wireFile(kind, { onData, onError }) {
     const readFile = file => readText(file)
-      .then(text => onData({ [kind]: ingest(kind, text, file.name) }))
+      .then(text => {
+        const data = { [kind]: ingest(kind, text, file.name) };
+        if (!showingSample) return onData(data);
+        // First upload over the sample: start afresh, without the sample's settings or its other file.
+        localStorage.setItem(KEY, JSON.stringify(files));
+        location.reload();
+      })
       .catch(e => onError(`${file.name}: ${e.message}` + (e.name === 'NotFoundError'
         // Android's "Downloads" picker shortcut hands Chrome a URI it can't open.
         ? '\nOn Android, pick the file by browsing to it (e.g. Documents → Download), not via the "Downloads" shortcut.'
@@ -89,7 +96,10 @@
       try { data[kind] = ingest(kind, files[`${kind}Text`], files[`${kind}Name`]); } catch (e) { handlers.onError(e.message); }
     }
     // All or nothing: real transactions with sample rates would give made-up interest.
-    if (!Object.keys(data).length) Object.assign(data, await autoload(Object.keys(kinds), '-sample', handlers.onError));
+    if (!Object.keys(data).length) {
+      Object.assign(data, await autoload(Object.keys(kinds), '-sample', handlers.onError));
+      showingSample = Object.keys(data).length > 0;
+    }
     return { settings, ...data };
   }
 
