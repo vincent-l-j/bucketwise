@@ -54,7 +54,7 @@ Load them in either of two ways:
 
 The last files you uploaded and your settings (range, categories, buckets) are kept in the browser's
 localStorage. **Forget saved files** clears them. Files in `data/` take priority over saved uploads.
-The sample only loads when there's nothing else.
+The sample only loads when there's nothing else, and your first upload replaces it with default settings.
 
 ## How interest works
 
