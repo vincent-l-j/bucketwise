@@ -31,6 +31,8 @@ try {
     await page.waitForFunction(() => document.getElementById('status').textContent.includes('categories'));
     await page.screenshot({ path: `${out}/overview${colorScheme === 'dark' ? '-dark' : ''}.png` });
     if (colorScheme === 'light') {
+      // Start the statement in 2025 so the clipped shot includes the first rate changes.
+      await page.$$eval('#statements tbody tr', rows => rows.forEach(r => r.cells[0].textContent < '2025-01' && r.remove()));
       const panel = await page.$('#interest-panel');
       const box = await panel.boundingBox();
       await page.screenshot({ path: `${out}/interest.png`, fullPage: true, clip: { ...box, height: Math.min(box.height, 700) } });
